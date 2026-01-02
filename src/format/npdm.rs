@@ -1,18 +1,15 @@
-use crate::format::utils;
-use crate::format::utils::HexOrNum;
-use crate::format::svc;
-use crate::error::Error;
-use bit_field::BitField;
+use std::{collections::HashMap, convert::TryFrom, io::Write, mem::size_of, path::Path};
+
 use bincode::Options;
-use serde_derive::{Deserialize, Serialize};
-use snafu::GenerateBacktrace;
-use std::collections::HashMap;
-use std::convert::TryFrom;
-use std::path::Path;
-use std::mem::size_of;
-use std::io::Write;
-use snafu::Backtrace;
+use bit_field::BitField;
 use rsa::{BigUint, RSAPrivateKey};
+use serde_derive::{Deserialize, Serialize};
+use snafu::{Backtrace, GenerateBacktrace};
+
+use crate::{
+    error::Error,
+    format::{svc, utils, utils::HexOrNum},
+};
 
 mod fmt;
 use fmt::*;
@@ -31,7 +28,7 @@ pub enum SystemCalls {
 #[serde(untagged)]
 pub enum ProgramType {
     Value(HexOrNum),
-    Name(String)
+    Name(String),
 }
 
 impl ProgramType {
@@ -40,19 +37,16 @@ impl ProgramType {
             ProgramType::Value(prog_type_val) => {
                 if prog_type_val.0 > 2 {
                     None
-                }
-                else {
+                } else {
                     Some(prog_type_val.0 as u16)
                 }
             }
-            ProgramType::Name(prog_type_str) => {
-                match prog_type_str.to_lowercase().as_str() {
-                    "system" => Some(0),
-                    "application" => Some(1),
-                    "applet" => Some(2),
-                    _ => None
-                }
-            }
+            ProgramType::Name(prog_type_str) => match prog_type_str.to_lowercase().as_str() {
+                "system" => Some(0),
+                "application" => Some(1),
+                "applet" => Some(2),
+                _ => None,
+            },
         }
     }
 }
@@ -61,7 +55,7 @@ impl ProgramType {
 #[serde(untagged)]
 pub enum KernelVersion {
     Value(HexOrNum),
-    Version(String)
+    Version(String),
 }
 
 impl KernelVersion {
@@ -70,17 +64,20 @@ impl KernelVersion {
             KernelVersion::Value(ver_val) => {
                 if ver_val.0 < 0x030 {
                     None
-                }
-                else {
+                } else {
                     Some(ver_val.0 as u16)
                 }
-            },
+            }
             KernelVersion::Version(ver_str) => {
                 let ver_strs: Vec<&str> = ver_str.split('.').collect();
                 if ver_strs.len() == 2 {
                     if let Ok(major) = u32::from_str_radix(ver_strs[0], 10) {
                         if let Ok(minor) = u32::from_str_radix(ver_strs[1], 10) {
-                            return Some(*0u16.set_bits(0..4, minor as u16).set_bits(4..16, major as u16))
+                            return Some(
+                                *0u16
+                                    .set_bits(0..4, minor as u16)
+                                    .set_bits(4..16, major as u16),
+                            );
                         }
                     }
                 }
@@ -128,18 +125,19 @@ pub enum KernelCapability {
     DebugFlags {
         allow_debug: bool,
         force_debug_prod: bool,
-        force_debug: bool
+        force_debug: bool,
     },
 }
 
-fn encode_syscalls<I: Iterator<Item=u32>>(syscalls: I) -> Vec<u32> {
+fn encode_syscalls<I: Iterator<Item = u32>>(syscalls: I) -> Vec<u32> {
     let mut masks = vec![0b1111u32; 6];
     let mut used = [false; 6];
     for (idx, mask) in masks.iter_mut().enumerate() {
         mask.set_bits(29..32, idx as u32);
     }
     for syscall_val in syscalls {
-        masks[syscall_val as usize / 24].set_bit(usize::try_from((syscall_val % 24) + 5).unwrap(), true);
+        masks[syscall_val as usize / 24]
+            .set_bit(usize::try_from((syscall_val % 24) + 5).unwrap(), true);
         used[syscall_val as usize / 24] = true;
     }
     for (idx, used) in used.iter().enumerate().rev() {
@@ -158,19 +156,17 @@ impl KernelCapability {
                 lowest_priority,
                 max_core_number,
                 min_core_number,
-            } => {
-                Ok(vec![*0b111u32
-                    .set_bits(04..10, u32::from(*highest_priority))
-                    .set_bits(10..16, u32::from(*lowest_priority))
-                    .set_bits(16..24, u32::from(*min_core_number))
-                    .set_bits(24..32, u32::from(*max_core_number))])
-            },
+            } => Ok(vec![*0b111u32
+                .set_bits(04..10, u32::from(*highest_priority))
+                .set_bits(10..16, u32::from(*lowest_priority))
+                .set_bits(16..24, u32::from(*min_core_number))
+                .set_bits(24..32, u32::from(*max_core_number))]),
             KernelCapability::EnableSystemCalls(SystemCalls::Name(syscalls)) => {
                 Ok(encode_syscalls(syscalls.iter().map(|v| *v as u32)))
-            },
+            }
             KernelCapability::EnableSystemCalls(SystemCalls::KeyValue(syscalls)) => {
                 Ok(encode_syscalls(syscalls.iter().map(|(_, v)| v.0 as u32)))
-            },
+            }
             KernelCapability::MemoryMap {
                 address,
                 size,
@@ -186,36 +182,44 @@ impl KernelCapability {
                     .set_bit(31, *is_io);
                 Ok(val)
             }
-            KernelCapability::IoMemoryMap(page) => {
-                Ok(vec![*0b111_1111u32.set_bits(8..32, u32::try_from(page.0).unwrap())])
-            }
+            KernelCapability::IoMemoryMap(page) => Ok(vec![
+                *0b111_1111u32.set_bits(8..32, u32::try_from(page.0).unwrap())
+            ]),
             KernelCapability::EnableInterrupts(irq_pair) => Ok(vec![*0b111_1111_1111u32
                 .set_bits(12..22, u32::from(irq_pair[0]))
                 .set_bits(22..32, u32::from(irq_pair[1]))]),
-            KernelCapability::MiscParams(prog_type) => {
-                match prog_type.get_value() {
-                    None => Err(Error::InvalidNpdmValue { error: "misc_params (program_type)".into(), backtrace: Backtrace::generate() }),
-                    Some(prog_type_val) => Ok(vec![*0b1_1111_1111_1111u32.set_bits(14..17, prog_type_val as u32)])
-                }
-            }
-            KernelCapability::KernelVersion(kern_ver) => {
-                match kern_ver.get_value() {
-                    None => Err(Error::InvalidNpdmValue { error: "kernel_version".into(), backtrace: Backtrace::generate() }),
-                    Some(kern_ver_val) => Ok(vec![*0b11_1111_1111_1111u32.set_bits(15..32, kern_ver_val as u32)])
-                }
-            }
-            KernelCapability::HandleTableSize(handle_table_size) => {
-                Ok(vec![*0b111_1111_1111_1111u32.set_bits(16..26, u32::from(*handle_table_size))])
-            }
+            KernelCapability::MiscParams(prog_type) => match prog_type.get_value() {
+                None => Err(Error::InvalidNpdmValue {
+                    error: "misc_params (program_type)".into(),
+                    backtrace: Backtrace::generate(),
+                }),
+                Some(prog_type_val) => Ok(vec![
+                    *0b1_1111_1111_1111u32.set_bits(14..17, prog_type_val as u32)
+                ]),
+            },
+            KernelCapability::KernelVersion(kern_ver) => match kern_ver.get_value() {
+                None => Err(Error::InvalidNpdmValue {
+                    error: "kernel_version".into(),
+                    backtrace: Backtrace::generate(),
+                }),
+                Some(kern_ver_val) => Ok(vec![
+                    *0b11_1111_1111_1111u32.set_bits(15..32, kern_ver_val as u32)
+                ]),
+            },
+            KernelCapability::HandleTableSize(handle_table_size) => Ok(vec![
+                *0b111_1111_1111_1111u32.set_bits(16..26, u32::from(*handle_table_size)),
+            ]),
             KernelCapability::DebugFlags {
                 allow_debug,
                 force_debug,
-                force_debug_prod
+                force_debug_prod,
             } => {
-                if ((*allow_debug as u32) + (*force_debug as u32) + (*force_debug_prod as u32)) > 1 {
-                    Err(Error::InvalidNpdmDebugFlags { backtrace: Backtrace::generate() })
-                }
-                else {
+                if ((*allow_debug as u32) + (*force_debug as u32) + (*force_debug_prod as u32)) > 1
+                {
+                    Err(Error::InvalidNpdmDebugFlags {
+                        backtrace: Backtrace::generate(),
+                    })
+                } else {
                     Ok(vec![*0b1111_1111_1111_1111u32
                         .set_bit(17, *allow_debug)
                         .set_bit(18, *force_debug_prod)
@@ -234,17 +238,15 @@ fn sac_encoded_len(sacs: &[String]) -> usize {
 #[serde(untagged)]
 pub enum EnabledSystemCall {
     Value(HexOrNum),
-    Name(svc::SystemCallId)
+    Name(svc::SystemCallId),
 }
 
 impl EnabledSystemCall {
     #[inline]
     pub fn get_id(&self) -> svc::SystemCallId {
         match self {
-            EnabledSystemCall::Value(raw_val) => unsafe {
-                std::mem::transmute(raw_val.0 as u32)
-            },
-            EnabledSystemCall::Name(id) => *id
+            EnabledSystemCall::Value(raw_val) => unsafe { std::mem::transmute(raw_val.0 as u32) },
+            EnabledSystemCall::Name(id) => *id,
         }
     }
 }
@@ -254,7 +256,7 @@ pub struct MemoryMap {
     address: HexOrNum,
     size: HexOrNum,
     is_ro: bool,
-    is_io: bool   
+    is_io: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -271,7 +273,7 @@ pub struct KernelCapabilityValues {
     kernel_version: Option<KernelVersion>,
     allow_debug: Option<bool>,
     force_debug_prod: Option<bool>,
-    force_debug: Option<bool>
+    force_debug: Option<bool>,
 }
 
 impl KernelCapabilityValues {
@@ -282,12 +284,17 @@ impl KernelCapabilityValues {
             highest_priority: self.highest_priority,
             lowest_priority: self.lowest_priority,
             max_core_number: self.max_core_number,
-            min_core_number: self.min_core_number
+            min_core_number: self.min_core_number,
         };
         kern_caps.push(thread_info_kcap);
 
-        let enable_svc_ids: Vec<svc::SystemCallId> = self.enable_system_calls.iter().map(|svc| svc.get_id()).collect();
-        let enable_svcs_kcap = KernelCapability::EnableSystemCalls(SystemCalls::Name(enable_svc_ids));
+        let enable_svc_ids: Vec<svc::SystemCallId> = self
+            .enable_system_calls
+            .iter()
+            .map(|svc| svc.get_id())
+            .collect();
+        let enable_svcs_kcap =
+            KernelCapability::EnableSystemCalls(SystemCalls::Name(enable_svc_ids));
         kern_caps.push(enable_svcs_kcap);
 
         if let Some(mem_maps) = &self.memory_maps {
@@ -296,7 +303,7 @@ impl KernelCapabilityValues {
                     address: mem_map.address,
                     size: mem_map.size,
                     is_ro: mem_map.is_ro,
-                    is_io: mem_map.is_io
+                    is_io: mem_map.is_io,
                 };
                 kern_caps.push(mem_map_kcap);
             }
@@ -326,11 +333,14 @@ impl KernelCapabilityValues {
             kern_caps.push(kern_version_kcap);
         }
 
-        if self.allow_debug.is_some() || self.force_debug_prod.is_some() || self.force_debug.is_some() {
+        if self.allow_debug.is_some()
+            || self.force_debug_prod.is_some()
+            || self.force_debug.is_some()
+        {
             let debug_flags_kcap = KernelCapability::DebugFlags {
                 allow_debug: self.allow_debug.unwrap_or(false),
                 force_debug_prod: self.force_debug_prod.unwrap_or(false),
-                force_debug: self.force_debug.unwrap_or(false)
+                force_debug: self.force_debug.unwrap_or(false),
             };
             kern_caps.push(debug_flags_kcap);
         }
@@ -342,27 +352,27 @@ impl KernelCapabilityValues {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FsAccessControl {
     #[serde(alias = "permissions")]
-    flags: HexOrNum
+    flags: HexOrNum,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ServiceAccessControl {
     accessed_services: Vec<String>,
-    hosted_services: Vec<String>
+    hosted_services: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum KernelCapabilities {
     TypeValueList(Vec<KernelCapability>),
-    Struct(KernelCapabilityValues)
+    Struct(KernelCapabilityValues),
 }
 
 impl KernelCapabilities {
     pub fn get_list(&self) -> Vec<KernelCapability> {
         match self {
             KernelCapabilities::TypeValueList(list) => list.to_vec(),
-            KernelCapabilities::Struct(kern_caps) => kern_caps.to_list_format()
+            KernelCapabilities::Struct(kern_caps) => kern_caps.to_list_format(),
         }
     }
 }
@@ -378,7 +388,8 @@ pub struct Npdm {
     #[serde(alias = "default_cpu_id")]
     main_thread_core_number: u8,
     system_resource_size: Option<u32>,
-    #[serde(alias = "process_category")] // We thought this field was the process_category. We were wrong. 🤦
+    #[serde(alias = "process_category")]
+    // We thought this field was the process_category. We were wrong. 🤦
     version: Option<u32>,
     address_space_type: u8,
     is_64_bit: bool,
@@ -415,13 +426,13 @@ pub struct Npdm {
     kernel_capabilities: KernelCapabilities,
 
     // Other
-    developer_key: Option<String>
+    developer_key: Option<String>,
 }
 
 pub enum AcidBehavior<'a> {
     Sign { pem_file_path: &'a Path },
     Empty,
-    Use { acid_file_path: &'a Path }
+    Use { acid_file_path: &'a Path },
 }
 
 impl Npdm {
@@ -434,7 +445,11 @@ impl Npdm {
     }
 
     // TODO: Optionally pass a (signed) ACID here.
-    pub fn into_npdm<W: Write>(&self, mut file: W, acid_behavior: AcidBehavior) -> Result<(), Error> {
+    pub fn into_npdm<W: Write>(
+        &self,
+        mut file: W,
+        acid_behavior: AcidBehavior,
+    ) -> Result<(), Error> {
         let mut meta: Meta = Meta::default();
 
         meta.magic = *b"META";
@@ -443,7 +458,7 @@ impl Npdm {
         if self.address_space_type & !3 != 0 {
             return Err(Error::InvalidNpdmValue {
                 error: "address_space_type".into(),
-                backtrace: Backtrace::generate()
+                backtrace: Backtrace::generate(),
             });
         }
 
@@ -474,20 +489,16 @@ impl Npdm {
 
         let accessed_services = if let Some(sac) = self.service_access_control.as_ref() {
             &sac.accessed_services
-        }
-        else if let Some(accessed_srvs) = self.accessed_services.as_ref() {
+        } else if let Some(accessed_srvs) = self.accessed_services.as_ref() {
             accessed_srvs
-        }
-        else {
+        } else {
             panic!("No accessed srvs!");
         };
         let hosted_services = if let Some(sac) = self.service_access_control.as_ref() {
             &sac.hosted_services
-        }
-        else if let Some(hosted_srvs) = self.hosted_services.as_ref() {
+        } else if let Some(hosted_srvs) = self.hosted_services.as_ref() {
             hosted_srvs
-        }
-        else {
+        } else {
             panic!("No hosted srvs!");
         };
 
@@ -496,19 +507,35 @@ impl Npdm {
         meta.acid_offset = size_of::<Meta>() as u32;
         meta.acid_size = match acid_behavior {
             AcidBehavior::Sign { .. } | AcidBehavior::Empty => {
-                (0x100 + size_of::<Acid>() + size_of::<AcidFsAccessControl>() +
-                    sac_encoded_len(&hosted_services) + sac_encoded_len(&accessed_services) +
-                    kern_caps.iter().map(|v| v.encode().unwrap().len() * 4).sum::<usize>()) as u32
-            },
+                (0x100
+                    + size_of::<Acid>()
+                    + size_of::<AcidFsAccessControl>()
+                    + sac_encoded_len(&hosted_services)
+                    + sac_encoded_len(&accessed_services)
+                    + kern_caps
+                        .iter()
+                        .map(|v| v.encode().unwrap().len() * 4)
+                        .sum::<usize>()) as u32
+            }
             AcidBehavior::Use { acid_file_path } => std::fs::metadata(acid_file_path)?.len() as u32,
         };
 
         meta.aci_offset = meta.acid_offset + meta.acid_size;
-        meta.aci_size = (size_of::<Aci>() + size_of::<AciFsAccessControl>() +
-            sac_encoded_len(&hosted_services) + sac_encoded_len(&accessed_services) +
-            kern_caps.iter().map(|v| v.encode().unwrap().len() * 4).sum::<usize>()) as u32;
+        meta.aci_size = (size_of::<Aci>()
+            + size_of::<AciFsAccessControl>()
+            + sac_encoded_len(&hosted_services)
+            + sac_encoded_len(&accessed_services)
+            + kern_caps
+                .iter()
+                .map(|v| v.encode().unwrap().len() * 4)
+                .sum::<usize>()) as u32;
 
-            bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialize_into(&mut file, &meta)?;
+        bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .with_no_limit()
+            .with_little_endian()
+            .serialize_into(&mut file, &meta)?;
 
         match acid_behavior {
             AcidBehavior::Sign { pem_file_path } => {
@@ -516,21 +543,45 @@ impl Npdm {
                 let pkey = get_pkey_from_pem(pem_file_path)?;
 
                 let mut v = Vec::new();
-                write_acid(&mut v, self, &meta, accessed_services, hosted_services, &kern_caps)?;
+                write_acid(
+                    &mut v,
+                    self,
+                    &meta,
+                    accessed_services,
+                    hosted_services,
+                    &kern_caps,
+                )?;
                 println!("Signing over {:02x?}", v);
 
                 // calculate signature.
                 let hash = utils::calculate_sha256(v.as_slice())?;
                 println!("Signing over {:02x?}", hash);
-                let sig = pkey.sign(rsa::PaddingScheme::new_pss::<sha2::Sha256, _>(rand::thread_rng()), &hash)?;
+                let sig = pkey.sign(
+                    rsa::PaddingScheme::new_pss::<sha2::Sha256, _>(rand::thread_rng()),
+                    &hash,
+                )?;
                 assert_eq!(sig.len(), 0x100, "Signature of wrong length generated");
                 file.write_all(&sig)?;
 
-                write_acid(&mut file, self, &meta, accessed_services, hosted_services, &kern_caps)?;
-            },
+                write_acid(
+                    &mut file,
+                    self,
+                    &meta,
+                    accessed_services,
+                    hosted_services,
+                    &kern_caps,
+                )?;
+            }
             AcidBehavior::Empty => {
                 file.write_all(&[0; 0x100])?;
-                write_acid(&mut file, self, &meta, accessed_services, hosted_services, &kern_caps)?;
+                write_acid(
+                    &mut file,
+                    self,
+                    &meta,
+                    accessed_services,
+                    hosted_services,
+                    &kern_caps,
+                )?;
             }
             AcidBehavior::Use { acid_file_path } => {
                 let mut acid_file = std::fs::File::open(acid_file_path)?;
@@ -544,29 +595,47 @@ impl Npdm {
         aci0.program_id = self.program_id.0;
         aci0.fs_access_control_offset = size_of::<Aci>() as u32;
         aci0.fs_access_control_size = size_of::<AciFsAccessControl>() as u32;
-        aci0.service_access_control_offset = aci0.fs_access_control_offset + aci0.fs_access_control_size;
-        aci0.service_access_control_size = (sac_encoded_len(&hosted_services) + sac_encoded_len(&accessed_services)) as u32;
-        aci0.kernel_access_control_offset = aci0.service_access_control_offset + aci0.service_access_control_size;
-        aci0.kernel_access_control_size = kern_caps.iter().map(|v| v.encode().unwrap().len() * 4).sum::<usize>() as u32;
+        aci0.service_access_control_offset =
+            aci0.fs_access_control_offset + aci0.fs_access_control_size;
+        aci0.service_access_control_size =
+            (sac_encoded_len(&hosted_services) + sac_encoded_len(&accessed_services)) as u32;
+        aci0.kernel_access_control_offset =
+            aci0.service_access_control_offset + aci0.service_access_control_size;
+        aci0.kernel_access_control_size = kern_caps
+            .iter()
+            .map(|v| v.encode().unwrap().len() * 4)
+            .sum::<usize>() as u32;
 
-        bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialize_into(&mut file, &aci0)?;
+        bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .with_no_limit()
+            .with_little_endian()
+            .serialize_into(&mut file, &aci0)?;
 
         let mut aci0_fac = AciFsAccessControl::default();
         aci0_fac.version = 1;
         aci0_fac.padding = [0; 3];
-        aci0_fac.fs_access_flags_bitmask.copy_from_slice(&self.fs_access_control.flags.0.to_le_bytes());
+        aci0_fac
+            .fs_access_flags_bitmask
+            .copy_from_slice(&self.fs_access_control.flags.0.to_le_bytes());
         aci0_fac.content_owner_info_offset = 0x1C; // Always 0x1C
         aci0_fac.content_owner_info_size = 0;
         aci0_fac.save_data_owner_info_offset = 0x1C;
         aci0_fac.save_data_owner_info_size = 0;
 
-        bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialize_into(&mut file, &aci0_fac)?;
+        bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .with_no_limit()
+            .with_little_endian()
+            .serialize_into(&mut file, &aci0_fac)?;
 
         for elem in accessed_services {
             if elem.len() & !7 != 0 || elem.len() == 0 {
                 return Err(Error::InvalidNpdmValue {
                     error: format!("accessed_services.{}", elem).into(),
-                    backtrace: Backtrace::generate()
+                    backtrace: Backtrace::generate(),
                 });
             }
             file.write_all(&[elem.len() as u8 - 1])?;
@@ -577,7 +646,7 @@ impl Npdm {
             if elem.len() & !7 != 0 || elem.len() == 0 {
                 return Err(Error::InvalidNpdmValue {
                     error: format!("hosted_services.{}", elem).into(),
-                    backtrace: Backtrace::generate()
+                    backtrace: Backtrace::generate(),
                 });
             }
             file.write_all(&[0x80 | (elem.len() as u8 - 1)])?;
@@ -585,7 +654,12 @@ impl Npdm {
         }
 
         for elem in &kern_caps {
-            let encoded = elem.encode()?.iter().map(|v| v.to_le_bytes().to_vec()).flatten().collect::<Vec<u8>>();
+            let encoded = elem
+                .encode()?
+                .iter()
+                .map(|v| v.to_le_bytes().to_vec())
+                .flatten()
+                .collect::<Vec<u8>>();
             file.write_all(&encoded)?;
         }
 
@@ -600,22 +674,24 @@ fn get_pkey_from_pem(path: &Path) -> Result<RSAPrivateKey, Error> {
     let (n, e, d, prime1, prime2) = yasna::parse_der(&data, |reader| {
         reader.read_sequence(|reader| {
             let _v = reader.next().read_i64()?;
-            let _oid = reader.next().read_sequence(|reader| {
-                reader.next().read_oid()
-            })?;
+            let _oid = reader
+                .next()
+                .read_sequence(|reader| reader.next().read_oid())?;
             let bytes = reader.next().read_bytes()?;
-            yasna::parse_der(&bytes, |reader| reader.read_sequence(|reader| {
-                let _v = reader.next().read_i64()?;
-                let modulus = reader.next().read_biguint()?;
-                let pubexp = reader.next().read_biguint()?;
-                let privexp = reader.next().read_biguint()?;
-                let prime1 = reader.next().read_biguint()?;
-                let prime2 = reader.next().read_biguint()?;
-                let _exp1 = reader.next().read_biguint()?;
-                let _exp2 = reader.next().read_biguint()?;
-                let _coeff = reader.next().read_biguint()?;
-                Ok((modulus, pubexp, privexp, prime1, prime2))
-            }))
+            yasna::parse_der(&bytes, |reader| {
+                reader.read_sequence(|reader| {
+                    let _v = reader.next().read_i64()?;
+                    let modulus = reader.next().read_biguint()?;
+                    let pubexp = reader.next().read_biguint()?;
+                    let privexp = reader.next().read_biguint()?;
+                    let prime1 = reader.next().read_biguint()?;
+                    let prime2 = reader.next().read_biguint()?;
+                    let _exp1 = reader.next().read_biguint()?;
+                    let _exp2 = reader.next().read_biguint()?;
+                    let _coeff = reader.next().read_biguint()?;
+                    Ok((modulus, pubexp, privexp, prime1, prime2))
+                })
+            })
         })
     })?;
 
@@ -626,18 +702,27 @@ fn get_pkey_from_pem(path: &Path) -> Result<RSAPrivateKey, Error> {
         vec![
             BigUint::from_bytes_be(&prime1.to_bytes_be()),
             BigUint::from_bytes_be(&prime2.to_bytes_be()),
-        ]
+        ],
     );
     pkey.validate()?;
 
     Ok(pkey)
 }
 
-fn write_acid<T: Write>(mut writer: &mut T, npdm: &Npdm, meta: &Meta, accessed_services: &Vec<String>, hosted_services: &Vec<String>, kern_caps: &Vec<KernelCapability>) -> Result<(), Error> {
+fn write_acid<T: Write>(
+    mut writer: &mut T,
+    npdm: &Npdm,
+    meta: &Meta,
+    accessed_services: &Vec<String>,
+    hosted_services: &Vec<String>,
+    kern_caps: &Vec<KernelCapability>,
+) -> Result<(), Error> {
     let mut acid = Acid::default();
 
     if let Some(devkey) = &npdm.developer_key {
-        acid.rsa_nca_pubkey.0.copy_from_slice(&hex::decode(devkey).unwrap());
+        acid.rsa_nca_pubkey
+            .0
+            .copy_from_slice(&hex::decode(devkey).unwrap());
     }
 
     acid.magic = *b"ACID";
@@ -654,47 +739,91 @@ fn write_acid<T: Write>(mut writer: &mut T, npdm: &Npdm, meta: &Meta, accessed_s
     if npdm.memory_region & !3 != 0 {
         return Err(Error::InvalidNpdmValue {
             error: format!("memory_region").into(),
-            backtrace: Backtrace::generate()
+            backtrace: Backtrace::generate(),
         });
     }
     acid.flags |= (npdm.memory_region & 3) << 2;
 
-    acid.program_id_range_min = npdm.program_id_range_min.as_ref().unwrap_or(&npdm.program_id).0;
-    acid.program_id_range_max = npdm.program_id_range_max.as_ref().unwrap_or(&npdm.program_id).0;
+    acid.program_id_range_min = npdm
+        .program_id_range_min
+        .as_ref()
+        .unwrap_or(&npdm.program_id)
+        .0;
+    acid.program_id_range_max = npdm
+        .program_id_range_max
+        .as_ref()
+        .unwrap_or(&npdm.program_id)
+        .0;
 
     acid.fs_access_control_offset = 0x100 + size_of::<Acid>() as u32;
     acid.fs_access_control_size = size_of::<AcidFsAccessControl>() as u32;
 
-    acid.service_access_control_offset = acid.fs_access_control_offset + acid.fs_access_control_size;
-    acid.service_access_control_size = (sac_encoded_len(hosted_services) + sac_encoded_len(accessed_services)) as u32;
+    acid.service_access_control_offset =
+        acid.fs_access_control_offset + acid.fs_access_control_size;
+    acid.service_access_control_size =
+        (sac_encoded_len(hosted_services) + sac_encoded_len(accessed_services)) as u32;
 
-    acid.kernel_access_control_offset = acid.service_access_control_offset + acid.service_access_control_size;
-    acid.kernel_access_control_size = kern_caps.iter().map(|v| v.encode().unwrap().len() * 4).sum::<usize>() as u32;
+    acid.kernel_access_control_offset =
+        acid.service_access_control_offset + acid.service_access_control_size;
+    acid.kernel_access_control_size = kern_caps
+        .iter()
+        .map(|v| v.encode().unwrap().len() * 4)
+        .sum::<usize>() as u32;
 
     let mut acid_fac = AcidFsAccessControl::default();
     acid_fac.version = 1;
     acid_fac.content_owner_id_count = 0;
     acid_fac.save_data_owner_id_count = 0;
     acid_fac.padding = 0;
-    acid_fac.fs_access_flags_bitmask.copy_from_slice(&npdm.fs_access_control.flags.0.to_le_bytes());
+    acid_fac
+        .fs_access_flags_bitmask
+        .copy_from_slice(&npdm.fs_access_control.flags.0.to_le_bytes());
     acid_fac.content_owner_id_min = 0;
     acid_fac.content_owner_id_max = 0;
     acid_fac.save_data_owner_id_min = 0;
     acid_fac.save_data_owner_id_max = 0;
 
-    let mut final_size = bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialized_size(&acid)?;
-    assert_eq!(final_size as usize, size_of::<Acid>(), "Serialized ACID has wrong size");
-    bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialize_into(&mut writer, &acid)?;
+    let mut final_size = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_no_limit()
+        .with_little_endian()
+        .serialized_size(&acid)?;
+    assert_eq!(
+        final_size as usize,
+        size_of::<Acid>(),
+        "Serialized ACID has wrong size"
+    );
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_no_limit()
+        .with_little_endian()
+        .serialize_into(&mut writer, &acid)?;
 
-    final_size += bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialized_size(&acid_fac)?;
-    assert_eq!(final_size as usize, size_of::<Acid>() + size_of::<AcidFsAccessControl>(), "Serialized FAC has wrong size");
-    bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_no_limit().with_little_endian().serialize_into(&mut writer, &acid_fac)?;
+    final_size += bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_no_limit()
+        .with_little_endian()
+        .serialized_size(&acid_fac)?;
+    assert_eq!(
+        final_size as usize,
+        size_of::<Acid>() + size_of::<AcidFsAccessControl>(),
+        "Serialized FAC has wrong size"
+    );
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_no_limit()
+        .with_little_endian()
+        .serialize_into(&mut writer, &acid_fac)?;
 
     for elem in accessed_services {
         if elem.len() & !7 != 0 || elem.len() == 0 {
             return Err(Error::InvalidNpdmValue {
                 error: format!("accessed_services.{}", elem).into(),
-                backtrace: Backtrace::generate()
+                backtrace: Backtrace::generate(),
             });
         }
         final_size += 1;
@@ -707,7 +836,7 @@ fn write_acid<T: Write>(mut writer: &mut T, npdm: &Npdm, meta: &Meta, accessed_s
         if elem.len() & !7 != 0 || elem.len() == 0 {
             return Err(Error::InvalidNpdmValue {
                 error: format!("hosted_services.{}", elem).into(),
-                backtrace: Backtrace::generate()
+                backtrace: Backtrace::generate(),
             });
         }
         final_size += 1;
@@ -716,18 +845,38 @@ fn write_acid<T: Write>(mut writer: &mut T, npdm: &Npdm, meta: &Meta, accessed_s
         writer.write_all(elem.as_bytes())?;
     }
 
-    assert_eq!(final_size as usize, size_of::<Acid>() + size_of::<AcidFsAccessControl>()
-        + sac_encoded_len(accessed_services) + sac_encoded_len(hosted_services), "Serialized SAC has wrong size");
+    assert_eq!(
+        final_size as usize,
+        size_of::<Acid>()
+            + size_of::<AcidFsAccessControl>()
+            + sac_encoded_len(accessed_services)
+            + sac_encoded_len(hosted_services),
+        "Serialized SAC has wrong size"
+    );
 
     for elem in kern_caps {
-        let encoded = elem.encode()?.iter().map(|v| v.to_le_bytes().to_vec()).flatten().collect::<Vec<u8>>();
+        let encoded = elem
+            .encode()?
+            .iter()
+            .map(|v| v.to_le_bytes().to_vec())
+            .flatten()
+            .collect::<Vec<u8>>();
         final_size += encoded.len() as u64;
         writer.write_all(&encoded)?;
     }
 
-    assert_eq!(final_size as usize, size_of::<Acid>() + size_of::<AcidFsAccessControl>()
-        + sac_encoded_len(accessed_services) + sac_encoded_len(hosted_services)
-        + kern_caps.iter().map(|v| v.encode().unwrap().len() * 4).sum::<usize>(), "Serialized KAC has wrong size");
+    assert_eq!(
+        final_size as usize,
+        size_of::<Acid>()
+            + size_of::<AcidFsAccessControl>()
+            + sac_encoded_len(accessed_services)
+            + sac_encoded_len(hosted_services)
+            + kern_caps
+                .iter()
+                .map(|v| v.encode().unwrap().len() * 4)
+                .sum::<usize>(),
+        "Serialized KAC has wrong size"
+    );
 
     Ok(())
 }

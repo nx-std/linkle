@@ -2,10 +2,13 @@ extern crate structopt;
 
 extern crate linkle;
 
+use std::{
+    fs::{File, OpenOptions},
+    path::{Path, PathBuf},
+    process,
+};
+
 use linkle::error::ResultExt;
-use std::fs::{File, OpenOptions};
-use std::path::{Path, PathBuf};
-use std::process;
 use structopt::StructOpt;
 
 #[derive(StructOpt)]
@@ -113,7 +116,7 @@ enum Opt {
         /// Sign the ACID section with the given RSA private key.
         #[structopt(long = "sign-with", parse(from_os_str))]
         pem_file: Option<PathBuf>,
-    }
+    },
 }
 
 fn create_nxo(
@@ -132,10 +135,7 @@ fn create_nxo(
         None
     };
     let nacp_input = if let Some(nacp_path) = nacp_input {
-        Some(
-            linkle::format::nacp::Nacp::from_json(&nacp_path)
-                .map_err(|err| (err, &nacp_path))?,
-        )
+        Some(linkle::format::nacp::Nacp::from_json(&nacp_path).map_err(|err| (err, &nacp_path))?)
     } else {
         None
     };
@@ -263,20 +263,31 @@ fn print_keys(
     Ok(())
 }
 
-fn create_npdm(input_file: &Path, input_acid: Option<&Path>, sign_acid: Option<&Path>, output_file: &Path) -> Result<(), linkle::error::Error> {
-    use linkle::format::npdm::{Npdm, AcidBehavior};
+fn create_npdm(
+    input_file: &Path,
+    input_acid: Option<&Path>,
+    sign_acid: Option<&Path>,
+    output_file: &Path,
+) -> Result<(), linkle::error::Error> {
+    use linkle::format::npdm::{AcidBehavior, Npdm};
 
     let npdm = Npdm::from_json(&input_file)?;
     let mut option = OpenOptions::new();
     let output_option = option.write(true).create(true).truncate(true);
-    let mut out_file = output_option.open(output_file).map_err(|err| (err, output_file))?;
+    let mut out_file = output_option
+        .open(output_file)
+        .map_err(|err| (err, output_file))?;
     let behavior = if sign_acid.is_some() && input_acid.is_some() {
         // They are set as conflicting in clap, so we can't reach here.
         unreachable!("Can't pass both sign_acid and input_acid.");
     } else if let Some(input_pem) = sign_acid {
-        AcidBehavior::Sign { pem_file_path: input_pem }
+        AcidBehavior::Sign {
+            pem_file_path: input_pem,
+        }
     } else if let Some(input_acid) = input_acid {
-        AcidBehavior::Use { acid_file_path: input_acid }
+        AcidBehavior::Use {
+            acid_file_path: input_acid,
+        }
     } else {
         AcidBehavior::Empty
     };
@@ -329,16 +340,18 @@ fn process_args(app: &Opt) {
             ref input_directory,
             ref output_file,
         } => create_romfs(input_directory, output_file),
-        Opt::Keygen {
-            dev,
-            ref keyfile
-        } => print_keys(*dev, to_opt_ref(keyfile), true, false),
+        Opt::Keygen { dev, ref keyfile } => print_keys(*dev, to_opt_ref(keyfile), true, false),
         Opt::Npdm {
             ref input_file,
             ref pem_file,
             ref acid_file,
-            ref output_file
-        } => create_npdm(input_file, to_opt_ref(acid_file), to_opt_ref(pem_file), output_file)
+            ref output_file,
+        } => create_npdm(
+            input_file,
+            to_opt_ref(acid_file),
+            to_opt_ref(pem_file),
+            output_file,
+        ),
     };
 
     if let Err(e) = res {

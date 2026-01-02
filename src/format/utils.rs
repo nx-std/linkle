@@ -1,10 +1,15 @@
-use serde::de::{Unexpected, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde::ser::{SerializeTuple};
+use std::{
+    fmt,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
+
+use serde::{
+    de::{Unexpected, Visitor},
+    ser::SerializeTuple,
+    Deserialize, Deserializer, Serialize, Serializer,
+};
 use sha2::{Digest, Sha256};
-use std::fmt;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 
 pub fn align(size: usize, padding: usize) -> usize {
     ((size as usize) + padding) & !padding
@@ -84,12 +89,7 @@ impl<'de> Deserialize<'de> for HexOrNum {
             where
                 E: serde::de::Error,
             {
-                let hex_str = if v.starts_with("0x") {
-                    &v[2..]
-                }
-                else {
-                    v
-                };
+                let hex_str = if v.starts_with("0x") { &v[2..] } else { v };
 
                 u64::from_str_radix(hex_str, 16)
                     .map_err(|_| E::invalid_value(Unexpected::Str(v), &"a hex-encoded string"))

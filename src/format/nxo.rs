@@ -1,14 +1,17 @@
-use crate::format::utils::HexOrNum;
-use crate::format::{nacp::Nacp, npdm::KernelCapability, romfs::RomFs, utils};
+use std::{
+    convert::{TryFrom, TryInto},
+    fs::File,
+    io::{self, Cursor, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    process,
+};
+
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
 use elf::types::{Machine, ProgramHeader, SectionHeader, EM_AARCH64, EM_ARM, PT_LOAD, SHT_NOTE};
 use serde_derive::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::convert::{TryFrom, TryInto};
-use std::fs::File;
-use std::io::{self, Cursor, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
-use std::process;
+
+use crate::format::{nacp::Nacp, npdm::KernelCapability, romfs::RomFs, utils, utils::HexOrNum};
 
 // TODO: Support switchbrew's embedded files for NRO
 pub struct Nxo {

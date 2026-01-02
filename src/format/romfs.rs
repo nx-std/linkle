@@ -1,13 +1,16 @@
-use crate::error::Error;
+use std::{
+    cell::RefCell,
+    fs::{self, File},
+    io::{self, Cursor, Write},
+    mem,
+    path::{Path, PathBuf},
+    rc::{Rc, Weak},
+};
+
 use byteorder::{WriteBytesExt, LE};
-use snafu::Backtrace;
-use snafu::GenerateImplicitData;
-use std::cell::RefCell;
-use std::fs::{self, File};
-use std::io::{self, Cursor, Write};
-use std::mem;
-use std::path::{Path, PathBuf};
-use std::rc::{Rc, Weak};
+use snafu::{Backtrace, GenerateImplicitData};
+
+use crate::error::Error;
 
 #[derive(Debug)]
 struct RomFsDirEntCtx {

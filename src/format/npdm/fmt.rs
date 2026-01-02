@@ -1,5 +1,6 @@
-use crate::format::utils::{Reserved64, SigOrPubKey};
 use serde_derive::Serialize;
+
+use crate::format::utils::{Reserved64, SigOrPubKey};
 
 #[repr(C)]
 #[derive(Default, Clone, Copy, Serialize)]
@@ -7,7 +8,7 @@ pub struct AciFsAccessControl {
     pub version: u8,
     pub padding: [u8; 3],
     pub fs_access_flags_bitmask: [u8; 8], // Work around broken alignment. It sucks.
-    pub content_owner_info_offset: u32, // Always 0x1C
+    pub content_owner_info_offset: u32,   // Always 0x1C
     pub content_owner_info_size: u32,
     pub save_data_owner_info_offset: u32,
     pub save_data_owner_info_size: u32,
@@ -18,7 +19,7 @@ pub struct AciFsAccessControl {
 #[derive(Default, Clone, Copy, Serialize)]
 pub struct AcidFsAccessControl {
     pub version: u8,
-    pub content_owner_id_count: u8, // 5.0.0+
+    pub content_owner_id_count: u8,   // 5.0.0+
     pub save_data_owner_id_count: u8, // 5.0.0+
     pub padding: u8,
     pub fs_access_flags_bitmask: [u8; 8], // Work around broken alignment. It sucks.
@@ -83,7 +84,7 @@ pub struct Acid {
     pub kernel_access_control_offset: u32,
     pub kernel_access_control_size: u32,
     #[doc(hidden)]
-    reserved38: u64
+    reserved38: u64,
 }
 
 /// Access Control Information.
@@ -106,5 +107,5 @@ pub struct Aci {
     pub kernel_access_control_offset: u32,
     pub kernel_access_control_size: u32,
     #[doc(hidden)]
-    reserved38: u64
+    reserved38: u64,
 }

@@ -1,4 +1,10 @@
-use crate::error::Error;
+use std::{
+    fmt,
+    fs::File,
+    io::{self, ErrorKind, Write},
+    path::Path,
+};
+
 use aes::Aes128;
 use cipher::{
     generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit, KeyIvInit, StreamCipher,
@@ -7,10 +13,8 @@ use cmac::{Cmac, Mac};
 use ctr::Ctr128BE;
 use ini::{self, Properties};
 use snafu::{Backtrace, GenerateImplicitData};
-use std::fmt;
-use std::fs::File;
-use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+
+use crate::error::Error;
 
 struct Aes128Key([u8; 0x10]);
 struct AesXtsKey([u8; 0x20]);

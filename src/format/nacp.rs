@@ -1,8 +1,9 @@
-use crate::format::utils::{HexOrNum, check_string_or_truncate};
+use std::{fs::File, io::Write};
+
 use byteorder::{LittleEndian, WriteBytesExt};
 use serde_derive::{Deserialize, Serialize};
-use std::fs::File;
-use std::io::Write;
+
+use crate::format::utils::{check_string_or_truncate, HexOrNum};
 
 mod fmt;
 use fmt::*;
@@ -146,12 +147,24 @@ impl Nacp {
         check_string_or_truncate(&mut def_author, "default_author", 0x100);
 
         let application_id = self.application_id.map(|h| h.0).unwrap_or(0);
-        let presence_group_id = self.presence_group_id.map(|h| h.0).unwrap_or(application_id);
-        let add_on_content_base_id = self.add_on_content_base_id.map(|h| h.0).unwrap_or(application_id + 0x1000);
-        let save_data_owner_id = self.save_data_owner_id.map(|h| h.0).unwrap_or(application_id);
+        let presence_group_id = self
+            .presence_group_id
+            .map(|h| h.0)
+            .unwrap_or(application_id);
+        let add_on_content_base_id = self
+            .add_on_content_base_id
+            .map(|h| h.0)
+            .unwrap_or(application_id + 0x1000);
+        let save_data_owner_id = self
+            .save_data_owner_id
+            .map(|h| h.0)
+            .unwrap_or(application_id);
 
         // Fallback default entry for each entry that wasn't provided
-        let default_title = ApplicationTitle { name: def_name, author: def_author };
+        let default_title = ApplicationTitle {
+            name: def_name,
+            author: def_author,
+        };
         match &self.titles {
             None => {
                 for _ in 0..16 {
@@ -286,7 +299,9 @@ impl Nacp {
         out_writer.write_all(&vec![0; isbn_pad])?;
 
         // 0x3025: u8 startup_user_account
-        let startup_user_account = self.startup_user_account.unwrap_or(StartupUserAccount::None);
+        let startup_user_account = self
+            .startup_user_account
+            .unwrap_or(StartupUserAccount::None);
         out_writer.write_u8(startup_user_account as u8)?;
 
         // 0x3026: u8 user_account_switch_lock?
@@ -394,7 +409,11 @@ impl Nacp {
         let bcat_passphrase_max_len = 0x41usize;
         let mut bcat_passphrase_pad = bcat_passphrase_max_len;
         if let Some(mut bcat_passphrase) = self.bcat_passphrase.as_mut() {
-            check_string_or_truncate(&mut bcat_passphrase, "bcat_passphrase", bcat_passphrase_max_len);
+            check_string_or_truncate(
+                &mut bcat_passphrase,
+                "bcat_passphrase",
+                bcat_passphrase_max_len,
+            );
             bcat_passphrase_pad = bcat_passphrase_max_len - version.len();
             out_writer.write_all(bcat_passphrase.as_bytes())?;
         }

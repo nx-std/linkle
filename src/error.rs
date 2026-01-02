@@ -1,10 +1,12 @@
-use snafu::Snafu;
-use snafu::{Backtrace, GenerateImplicitData};
-use std::io;
-use std::borrow::Cow;
-use std::path::{Path, PathBuf};
-use std::str::Utf8Error;
-use std::string::FromUtf8Error;
+use std::{
+    borrow::Cow,
+    io,
+    path::{Path, PathBuf},
+    str::Utf8Error,
+    string::FromUtf8Error,
+};
+
+use snafu::{Backtrace, GenerateImplicitData, Snafu};
 
 #[derive(Debug, Snafu)]
 pub enum Error {
@@ -63,29 +65,29 @@ pub enum Error {
         error: Cow<'static, str>,
         backtrace: Backtrace,
     },
-    #[snafu(display("Only one debug flag (allow_debug, force_debug, or force_debug_prod) can be set"))]
-    InvalidNpdmDebugFlags {
-        backtrace: Backtrace,
-    },
+    #[snafu(display(
+        "Only one debug flag (allow_debug, force_debug, or force_debug_prod) can be set"
+    ))]
+    InvalidNpdmDebugFlags { backtrace: Backtrace },
     #[snafu(display("Failed to serialize NPDM."))]
     BincodeError {
         error: Box<bincode::ErrorKind>,
-        backtrace: Backtrace
+        backtrace: Backtrace,
     },
     #[snafu(display("Failed to sign NPDM."))]
     RsaError {
         error: rsa::errors::Error,
-        backtrace: Backtrace
+        backtrace: Backtrace,
     },
     #[snafu(display("Failed to sign NPDM, invalid PEM."))]
     PemError {
         error: pem::PemError,
-        backtrace: Backtrace
+        backtrace: Backtrace,
     },
     #[snafu(display("Failed to sign NPDM, invalid PEM."))]
     Asn1Error {
         error: yasna::ASN1Error,
-        backtrace: Backtrace
+        backtrace: Backtrace,
     },
 }
 
@@ -172,7 +174,7 @@ impl From<Box<bincode::ErrorKind>> for Error {
     fn from(err: Box<bincode::ErrorKind>) -> Error {
         Error::BincodeError {
             error: err,
-            backtrace: Backtrace::generate()
+            backtrace: Backtrace::generate(),
         }
     }
 }
@@ -181,7 +183,7 @@ impl From<rsa::errors::Error> for Error {
     fn from(err: rsa::errors::Error) -> Error {
         Error::RsaError {
             error: err,
-            backtrace: Backtrace::generate()
+            backtrace: Backtrace::generate(),
         }
     }
 }
@@ -190,7 +192,7 @@ impl From<pem::PemError> for Error {
     fn from(err: pem::PemError) -> Error {
         Error::PemError {
             error: err,
-            backtrace: Backtrace::generate()
+            backtrace: Backtrace::generate(),
         }
     }
 }
@@ -199,7 +201,7 @@ impl From<yasna::ASN1Error> for Error {
     fn from(err: yasna::ASN1Error) -> Error {
         Error::Asn1Error {
             error: err,
-            backtrace: Backtrace::generate()
+            backtrace: Backtrace::generate(),
         }
     }
 }

@@ -1,6 +1,7 @@
 use core::ops::{BitAnd, Not};
-use num_traits::Num;
 use std::io;
+
+use num_traits::Num;
 
 pub fn align_down<T: Num + Not<Output = T> + BitAnd<Output = T> + Copy>(addr: T, align: T) -> T {
     addr & !(align - T::one())

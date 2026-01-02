@@ -1,12 +1,17 @@
-use crate::error::Error;
-use crate::format::utils;
-use crate::utils::{align_up, ReadRange, TryClone};
+use std::{
+    fs::File,
+    io::{self, BufRead, Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+};
+
 use byteorder::{LittleEndian, ReadBytesExt, WriteBytesExt};
-use snafu::Backtrace;
-use snafu::GenerateImplicitData;
-use std::fs::File;
-use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use snafu::{Backtrace, GenerateImplicitData};
+
+use crate::{
+    error::Error,
+    format::utils,
+    utils::{align_up, ReadRange, TryClone},
+};
 
 pub trait ReadSeek: Read + Seek {}
 

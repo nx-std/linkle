@@ -10,19 +10,22 @@ extern crate cargo_toml2;
 extern crate goblin;
 extern crate scroll;
 
-use scroll::IOwrite;
-use std::env::{self, VarError};
-use std::fs::File;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::{
+    env::{self, VarError},
+    fs::File,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
-use cargo_metadata::camino::Utf8PathBuf;
-use cargo_metadata::{Message, Package};
+use cargo_metadata::{camino::Utf8PathBuf, Message, Package};
 use cargo_toml2::CargoConfig;
-use goblin::elf::section_header::{SHT_NOBITS, SHT_STRTAB, SHT_SYMTAB};
-use goblin::elf::{Elf, Header as ElfHeader, ProgramHeader};
+use goblin::elf::{
+    section_header::{SHT_NOBITS, SHT_STRTAB, SHT_SYMTAB},
+    Elf, Header as ElfHeader, ProgramHeader,
+};
 use linkle::format::{nacp::Nacp, nxo::Nxo, romfs::RomFs};
+use scroll::IOwrite;
 use snafu::Snafu;
 
 #[derive(Debug, Snafu)]
@@ -349,7 +352,8 @@ fn main() {
 
                 let mut nacp = target_metadata.nacp.unwrap_or_default();
                 nacp.default_name.get_or_insert(package.name.clone());
-                nacp.default_author.get_or_insert(package.authors[0].clone());
+                nacp.default_author
+                    .get_or_insert(package.authors[0].clone());
                 nacp.version = package.version.to_string();
                 if nacp.application_id.is_none() {
                     nacp.application_id = target_metadata.title_id;

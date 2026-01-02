@@ -1,4 +1,4 @@
-use serde_derive::{Serialize, Deserialize};
+use serde_derive::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 #[repr(u32)]
@@ -124,5 +124,5 @@ pub enum SystemCallId {
     GetProcessInfo = 0x7C,
     CreateResourceLimit = 0x7D,
     SetResourceLimitLimitValue = 0x7E,
-    CallSecureMonitor = 0x7F
+    CallSecureMonitor = 0x7F,
 }
